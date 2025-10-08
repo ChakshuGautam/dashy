@@ -36,6 +36,7 @@ const systemInfo = require('./services/system-info'); // Basic system info, for 
 const sslServer = require('./services/ssl-server'); // TLS-enabled web server
 const corsProxy = require('./services/cors-proxy'); // Enables API requests to CORS-blocked services
 const getUser = require('./services/get-user'); // Enables server side user lookup
+const sslCertCheck = require('./services/ssl-cert-check'); // SSL certificate expiry checker
 
 /* Helper functions, and default config */
 const printMessage = require('./services/print-message'); // Function to print welcome msg on start
@@ -197,6 +198,21 @@ const app = express()
       res.end(JSON.stringify(user));
     } catch (e) {
       res.end(JSON.stringify({ success: false, message: e }));
+    }
+  })
+  // GET endpoint to check SSL certificate
+  .use('/ssl-cert-check', async (req, res) => {
+    try {
+      const domain = req.query.domain;
+      if (!domain) {
+        res.end(JSON.stringify({ error: 'Domain parameter required' }));
+        return;
+      }
+      const certInfo = await sslCertCheck(domain);
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(certInfo));
+    } catch (e) {
+      res.end(JSON.stringify({ error: e.message }));
     }
   })
   // Middleware to serve any .yml files in USER_DATA_DIR with optional protection

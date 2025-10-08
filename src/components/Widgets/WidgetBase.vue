@@ -59,6 +59,7 @@ const COMPAT = {
   'custom-list': 'CustomList',
   'cve-vulnerabilities': 'CveVulnerabilities',
   'domain-monitor': 'DomainMonitor',
+  'ssl-cert-monitor': 'SslCertMonitor',
   'drone-ci': 'DroneCi',
   embed: 'EmbedWidget',
   'eth-gas-prices': 'EthGasPrices',
