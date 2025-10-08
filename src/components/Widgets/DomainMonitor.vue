@@ -62,15 +62,33 @@ export default {
   mixins: [WidgetMixin],
   computed: {
     apiKey() {
-      if (!this.options.apiKey) this.error('Missing API Key');
-      return this.parseAsEnvVar(this.options.apiKey);
+      // API key is optional for custom APIs that don't require it
+      return this.options.apiKey ? this.parseAsEnvVar(this.options.apiKey) : null;
     },
     domain() {
       if (!this.options.domain) this.error('Missing Domain Name Key');
       return this.parseAsEnvVar(this.options.domain);
     },
+    apiEndpoint() {
+      // Allow custom API endpoint, default to WhoAPI
+      return this.options.apiEndpoint
+        ? this.parseAsEnvVar(this.options.apiEndpoint)
+        : widgetApiEndpoints.domainMonitor;
+    },
+    apiFormat() {
+      // Detect API format based on endpoint
+      // 'whoapi' for WhoAPI format, 'whodat' for Who-Dat/generic format
+      return this.options.apiFormat || 'whoapi';
+    },
     endpoint() {
-      return `${widgetApiEndpoints.domainMonitor}/?domain=${this.domain}&r=whois&apikey=${this.apiKey}`;
+      // Build endpoint based on API format
+      if (this.apiFormat === 'whodat') {
+        // Who-Dat style: https://api.endpoint/domain
+        return `${this.apiEndpoint}/${this.domain}`;
+      }
+      // WhoAPI style (default): https://api.endpoint/?domain=X&r=whois&apikey=Y
+      const apiKey = this.apiKey || '';
+      return `${this.apiEndpoint}/?domain=${this.domain}&r=whois&apikey=${apiKey}`;
     },
   },
   data() {
@@ -96,23 +114,45 @@ export default {
     },
     /* Assign data variables to the returned data */
     processData(domainResults) {
-      if (domainResults.limit_hit) this.error('API Limit Reached');
-      if (domainResults.status !== '0') this.error(domainResults.status_desc || 'API Error');
-      // Get domain name and registration status
-      const domainName = domainResults.domain_name;
-      const isRegistered = domainResults.registered;
-      this.domainMeta = { domainName, isRegistered };
-      // If domain registered, get registration info and expiry dates
-      if (isRegistered) {
-        this.domainRegistration = {
-          expireDate: domainResults.date_expires,
-          createdDate: domainResults.date_created,
-          updatedDate: domainResults.date_updated,
-          nameServers: domainResults.nameservers,
-          domainId: domainResults.registry_domain_id,
-          registrar: this.getRegistrar(domainResults.contacts),
-          admin: this.getAdmin(domainResults.contacts),
-        };
+      // Handle Who-Dat API response format
+      if (domainResults.domain) {
+        const domain = domainResults.domain;
+        const domainName = domain.domain || domain.name;
+        const isRegistered = !!domain.expiration_date;
+        this.domainMeta = { domainName, isRegistered };
+
+        if (isRegistered) {
+          this.domainRegistration = {
+            expireDate: domain.expiration_date || domain.expiration_date_in_time,
+            createdDate: domain.created_date || domain.created_date_in_time,
+            updatedDate: domain.updated_date || domain.updated_date_in_time,
+            nameServers: domain.name_servers || [],
+            domainId: domain.id,
+            registrar: domainResults.registrar?.name,
+            admin: domainResults.registrant?.name !== 'REDACTED FOR PRIVACY'
+              ? domainResults.registrant?.name
+              : domainResults.administrative?.organization,
+          };
+        }
+      }
+      // Fallback for WhoAPI format (backward compatibility)
+      else if (domainResults.domain_name) {
+        if (domainResults.limit_hit) this.error('API Limit Reached');
+        if (domainResults.status !== '0') this.error(domainResults.status_desc || 'API Error');
+        const domainName = domainResults.domain_name;
+        const isRegistered = domainResults.registered;
+        this.domainMeta = { domainName, isRegistered };
+        if (isRegistered) {
+          this.domainRegistration = {
+            expireDate: domainResults.date_expires,
+            createdDate: domainResults.date_created,
+            updatedDate: domainResults.date_updated,
+            nameServers: domainResults.nameservers,
+            domainId: domainResults.registry_domain_id,
+            registrar: this.getRegistrar(domainResults.contacts),
+            admin: this.getAdmin(domainResults.contacts),
+          };
+        }
       }
     },
     getExpireColor(targetDate) {
